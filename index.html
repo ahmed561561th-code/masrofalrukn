@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>تطبيق تسجيل ومتابعة المصروفات - الركن الشامي</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Tajawal -->
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Firebase App (v8) -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <!-- Firebase Realtime Database (v8) -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+    <style>
+        body {
+            font-family: 'Tajawal', sans-serif;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+    <header class="bg-indigo-700 text-white shadow-md">
+        <div class="container mx-auto px-4 py-4 flex flex-col md:flex-row justify-between items-center gap-4">
+            <div class="flex items-center gap-3">
+                <div class="bg-white/10 p-2.5 rounded-xl">
+                    <i class="fa-solid fa-receipt text-2xl text-amber-300"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold">دفتر المصروفات اليومية</h1>
+                    <p class="text-xs text-indigo-200">مرتبط بـ Firebase + طباعة حرارية 80 مم</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-3">
+                <button onclick="openItemsManager()" class="bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-xl text-sm font-medium transition flex items-center gap-2 border border-indigo-400">
+                    <i class="fa-solid fa-tags"></i> إدارة الأصناف المحفوظة
+                </button>
+                <button onclick="printReceipt()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2 rounded-xl text-sm font-semibold transition flex items-center gap-2 shadow-sm">
+                    <i class="fa-solid fa-print"></i> طباعة ريسيت اليوم
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="container mx-auto px-4 py-6 flex-grow grid grid-cols-1 lg:grid-cols-3 gap-6">
+        
+        <!-- قسم إضافة بند جديد -->
+        <section class="lg:col-span-1 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col gap-5 h-fit">
+            <h2 class="text-lg font-bold text-slate-700 flex items-center gap-2 border-b pb-3">
+                <i class="fa-solid fa-circle-plus text-indigo-600"></i> تسجيل مصروف جديد
+            </h2>
+
+            <form id="expense-form" onsubmit="handleFormSubmit(event)" class="flex flex-col gap-4">
+                <input type="hidden" id="edit-id" value="">
+                
+                <div>
+                    <label class="block text-sm font-medium text-slate-600 mb-1">تاريخ اليوم:</label>
+                    <input type="date" id="expense-date" required class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-slate-600 mb-1">اسم الصنف (البيان):</label>
+                    <div class="relative">
+                        <input type="text" id="expense-item" list="preset-datalist" autocomplete="off" placeholder="اكتب أو اضغط لاختيار صنف..." required class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <datalist id="preset-datalist">
+                            <!-- تعبئة تلقائية للأصناف -->
+                        </datalist>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-1">انقر داخل الحقل لتظهر الأصناف المحفوظة فوراً.</p>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-slate-600 mb-1">المبلغ الإجمالي (ج.م):</label>
+                    <input type="number" step="0.01" id="expense-amount" placeholder="0.00" required class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold text-indigo-700">
+                </div>
+
+                <div class="flex gap-2 pt-2">
+                    <button type="submit" id="submit-btn" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2.5 rounded-xl text-sm transition shadow-sm">
+                        إضافة المصروف
+                    </button>
+                    <button type="button" id="cancel-edit-btn" onclick="resetForm()" class="hidden bg-slate-200 hover:bg-slate-300 text-slate-700 font-medium px-4 py-2.5 rounded-xl text-sm transition">
+                        إلغاء
+                    </button>
+                </div>
+            </form>
+
+            <!-- بطاقة الملخص السريع -->
+            <div class="bg-indigo-50 border border-indigo-100 rounded-xl p-4 mt-2">
+                <span class="text-xs font-semibold text-indigo-600 uppercase tracking-wider">الإجمالي اليومي</span>
+                <div class="text-2xl font-black text-indigo-900 mt-1" id="daily-total-display">0.00 ج.م</div>
+                <p class="text-xs text-indigo-500 mt-1" id="filter-date-label">مصروفات تاريخ اليوم</p>
+            </div>
+        </section>
+
+        <!-- جدول العرض -->
+        <section class="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col gap-4">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b pb-3">
+                <h2 class="text-lg font-bold text-slate-700 flex items-center gap-2">
+                    <i class="fa-solid fa-list-check text-indigo-600"></i> قائمة المصروفات المسجلة
+                </h2>
+                <div class="flex items-center gap-2 w-full sm:w-auto">
+                    <label class="text-xs font-medium text-slate-500 whitespace-nowrap">عرض تاريخ:</label>
+                    <input type="date" id="filter-date" onchange="renderExpenses()" class="bg-slate-50 border border-slate-300 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+            </div>
+
+            <div class="overflow-x-auto rounded-xl border border-slate-200 max-h-[480px] overflow-y-auto">
+                <table class="w-full text-right border-collapse">
+                    <thead class="bg-slate-100 text-slate-600 uppercase text-xs sticky top-0 z-10">
+                        <tr>
+                            <th class="py-3 px-4 font-semibold">التاريخ</th>
+                            <th class="py-3 px-4 font-semibold">البيان (الصنف)</th>
+                            <th class="py-3 px-4 font-semibold">المبلغ</th>
+                            <th class="py-3 px-4 font-semibold text-center">الإجراءات</th>
+                        </tr>
+                    </thead>
+                    <tbody id="expenses-table-body" class="divide-y divide-slate-100 text-sm">
+                        <!-- صفوف الجدول -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <!-- نافذة إدارة الأصناف المحفوظة -->
+    <div id="items-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden">
+        <div class="bg-white rounded-2xl w-full max-w-md p-6 shadow-xl border border-slate-200 flex flex-col gap-4">
+            <div class="flex justify-between items-center border-b pb-3">
+                <h3 class="font-bold text-slate-800 text-lg flex items-center gap-2">
+                    <i class="fa-solid fa-tags text-indigo-600"></i> إدارة الأصناف المحفوظة
+                </h3>
+                <button onclick="closeItemsManager()" class="text-slate-400 hover:text-slate-600 p-1">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            
+            <div class="flex gap-2">
+                <input type="text" id="new-preset-item" placeholder="اسم الصنف الجديد..." class="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <button onclick="addPresetItem()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-sm font-medium transition">إضافة</button>
+            </div>
+
+            <div class="max-h-60 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100" id="preset-items-list">
+                <!-- قائمة الأصناف -->
+            </div>
+
+            <div class="flex justify-end pt-2">
+                <button onclick="closeItemsManager()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-5 py-2 rounded-xl text-sm font-medium transition">إغلاق</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- نافذة التنبيهات -->
+    <div id="custom-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center hidden">
+        <div class="bg-white rounded-2xl w-full max-w-sm p-6 shadow-xl border border-slate-200 text-center flex flex-col gap-4">
+            <div id="modal-icon" class="w-12 h-12 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mx-auto text-xl">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <h3 id="modal-title" class="font-bold text-slate-800 text-lg">تنبيه</h3>
+            <p id="modal-message" class="text-sm text-slate-600">رسالة توضيحية هنا...</p>
+            <div id="modal-actions" class="flex gap-2 justify-center pt-2">
+                <button onclick="closeCustomModal()" class="bg-indigo-600 text-white px-6 py-2 rounded-xl text-sm font-medium w-full">حسناً</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // إعدادات Firebase الخاصة بك
+        const firebaseConfig = {
+            databaseURL: "https://masrofalrukn-default-rtdb.firebaseio.com/"
+        };
+
+        // تهيئة Firebase v8
+        if (!firebase.apps.length) {
+            firebase.initializeApp(firebaseConfig);
+        }
+        const db = firebase.database();
+
+        let expensesData = [];
+        let presetItemsData = [];
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const todayStr = new Date().toISOString().split('T')[0];
+            document.getElementById('expense-date').value = todayStr;
+            document.getElementById('filter-date').value = todayStr;
+            
+            initFirebaseListeners();
+        });
+
+        function initFirebaseListeners() {
+            // جلب والاستماع للمصروفات من قاعدة البيانات
+            db.ref('expenses').on('value', (snapshot) => {
+                const data = snapshot.val();
+                expensesData = [];
+                if (data) {
+                    Object.keys(data).forEach(key => {
+                        expensesData.push({ id: key, ...data[key] });
+                    });
+                }
+                renderExpenses();
+            }, (error) => {
+                console.error("خطأ في جلب البيانات:", error);
+            });
+
+            // جلب والاستماع للأصناف المحفوظة
+            db.ref('preset_items').on('value', (snapshot) => {
+                const data = snapshot.val();
+                if (data) {
+                    presetItemsData = data;
+                } else {
+                    // الأصناف الافتراضية إذا كانت فارغة تماماً
+                    presetItemsData = [
+                        "زبالة", "خضار", "زيت", "بيض", "اطباق", "كابوتشي", "نشا", 
+                        "فاتورة فودافون", "صابون مخزن", "احمد دليفري", "نظافة", 
+                        "فوتفوت", "بلاستيك", "فراخ اليوم", "بطاطس اليوم عبدو", 
+                        "بطاطس احمد", "ملغي", "سمنة", "سياحي", "ابو حودا", 
+                        "ابو ادم", "صابون", "دلفري خميس"
+                    ];
+                    db.ref('preset_items').set(presetItemsData);
+                }
+                updateDatalist();
+            });
+        }
+
+        function updateDatalist() {
+            const datalist = document.getElementById('preset-datalist');
+            datalist.innerHTML = '';
+            presetItemsData.sort().forEach(item => {
+                const option = document.createElement('option');
+                option.value = item;
+                datalist.appendChild(option);
+            });
+        }
+
+        function handleFormSubmit(event) {
+            event.preventDefault();
+            const editId = document.getElementById('edit-id').value;
+            const date = document.getElementById('expense-date').value;
+            const item = document.getElementById('expense-item').value.trim();
+            const amount = parseFloat(document.getElementById('expense-amount').value);
+
+            if (!item || isNaN(amount)) return;
+
+            if (editId) {
+                // تعديل بند موجود
+                db.ref('expenses/' + editId).set({
+                    date,
+                    item,
+                    amount
+                }, (error) => {
+                    if (!error) {
+                        showCustomModal('تم التعديل', 'تم تحديث البند بنجاح.', 'success');
+                        resetForm();
+                    } else {
+                        showCustomModal('خطأ', 'فشل التعديل، تحقق من اتصال قاعدة البيانات.', 'warning');
+                    }
+                });
+            } else {
+                // إضافة بند جديد
+                const newRef = db.ref('expenses').push();
+                newRef.set({
+                    date,
+                    item,
+                    amount
+                }, (error) => {
+                    if (!error) {
+                        resetForm();
+                    } else {
+                        showCustomModal('خطأ', 'فشل الإضافة، تحقق من اتصال قاعدة البيانات.', 'warning');
+                    }
+                });
+
+                // حفظ الصنف تلقائياً لو غير موجود
+                if (!presetItemsData.includes(item)) {
+                    presetItemsData.push(item);
+                    db.ref('preset_items').set(presetItemsData);
+                }
+            }
+        }
+
+        function resetForm() {
+            document.getElementById('expense-form').reset();
+            document.getElementById('edit-id').value = '';
+            document.getElementById('submit-btn').textContent = 'إضافة المصروف';
+            document.getElementById('cancel-edit-btn').classList.add('hidden');
+            const todayStr = new Date().toISOString().split('T')[0];
+            document.getElementById('expense-date').value = todayStr;
+        }
+
+        function renderExpenses() {
+            const filterDate = document.getElementById('filter-date').value;
+            const tbody = document.getElementById('expenses-table-body');
+            tbody.innerHTML = '';
+
+            const filtered = expensesData.filter(exp => exp.date === filterDate);
+            let total = 0;
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="4" class="text-center py-8 text-slate-400">لا توجد مصروفات مسجلة لهذا التاريخ.</td></tr>`;
+            } else {
+                filtered.forEach(exp => {
+                    total += Number(exp.amount);
+                    const tr = document.createElement('tr');
+                    tr.className = 'hover:bg-slate-50 transition';
+                    tr.innerHTML = `
+                        <td class="py-3 px-4 text-slate-600 text-xs">${exp.date}</td>
+                        <td class="py-3 px-4 font-medium text-slate-800">${escapeHtml(exp.item)}</td>
+                        <td class="py-3 px-4 font-bold text-indigo-600">${Number(exp.amount).toFixed(2)} ج.م</td>
+                        <td class="py-3 px-4 text-center">
+                            <div class="flex items-center justify-center gap-1.5">
+                                <button onclick="editExpense('${exp.id}')" class="bg-amber-50 hover:bg-amber-100 text-amber-600 p-2 rounded-lg transition" title="تعديل">
+                                    <i class="fa-solid fa-pen-to-square text-xs"></i>
+                                </button>
+                                <button onclick="confirmDelete('${exp.id}')" class="bg-rose-50 hover:bg-rose-100 text-rose-600 p-2 rounded-lg transition" title="حذف">
+                                    <i class="fa-solid fa-trash-can text-xs"></i>
+                                </button>
+                            </div>
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            }
+
+            document.getElementById('daily-total-display').textContent = total.toFixed(2) + ' ج.م';
+            document.getElementById('filter-date-label').textContent = `مصروفات تاريخ: ${filterDate}`;
+        }
+
+        function editExpense(id) {
+            const exp = expensesData.find(e => e.id === id);
+            if (!exp) return;
+
+            document.getElementById('edit-id').value = exp.id;
+            document.getElementById('expense-date').value = exp.date;
+            document.getElementById('expense-item').value = exp.item;
+            document.getElementById('expense-amount').value = exp.amount;
+            
+            document.getElementById('submit-btn').textContent = 'حفظ التعديل';
+            document.getElementById('cancel-edit-btn').classList.remove('hidden');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function confirmDelete(id) {
+            showCustomModal(
+                'تأكيد الحذف',
+                'هل أنت متأكد من رغبتك في حذف هذا البند نهائياً؟',
+                'warning',
+                () => {
+                    db.ref('expenses/' + id).remove((error) => {
+                        if (!error) {
+                            closeCustomModal();
+                        }
+                    });
+                }
+            );
+        }
+
+        function openItemsManager() {
+            renderPresetItemsList();
+            document.getElementById('items-modal').classList.remove('hidden');
+        }
+
+        function closeItemsManager() {
+            document.getElementById('items-modal').classList.add('hidden');
+        }
+
+        function renderPresetItemsList() {
+            const container = document.getElementById('preset-items-list');
+            container.innerHTML = '';
+
+            if (presetItemsData.length === 0) {
+                container.innerHTML = `<div class="p-4 text-center text-xs text-slate-400">لا توجد أصناف محفوظة.</div>`;
+                return;
+            }
+
+            presetItemsData.sort().forEach((item, index) => {
+                const div = document.createElement('div');
+                div.className = 'flex justify-between items-center p-3 text-sm';
+                div.innerHTML = `
+                    <span class="font-medium text-slate-700">${escapeHtml(item)}</span>
+                    <button onclick="deletePresetItem('${item}')" class="text-rose-500 hover:text-rose-700 p-1">
+                        <i class="fa-solid fa-trash-can text-xs"></i>
+                    </button>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        function addPresetItem() {
+            const input = document.getElementById('new-preset-item');
+            const val = input.value.trim();
+            if (!val) return;
+
+            if (!presetItemsData.includes(val)) {
+                presetItemsData.push(val);
+                db.ref('preset_items').set(presetItemsData, (error) => {
+                    if (!error) {
+                        renderPresetItemsList();
+                        input.value = '';
+                    }
+                });
+            } else {
+                showCustomModal('تنبيه', 'هذا الصنف موجود مسبقاً في القائمة.', 'warning');
+            }
+        }
+
+        function deletePresetItem(itemToDelete) {
+            presetItemsData = presetItemsData.filter(i => i !== itemToDelete);
+            db.ref('preset_items').set(presetItemsData, (error) => {
+                if (!error) {
+                    renderPresetItemsList();
+                }
+            });
+        }
+
+        // الطباعة الحرارية (80 مم) بخط كبير وعريض جداً (Bold)
+        function printReceipt() {
+            const filterDate = document.getElementById('filter-date').value;
+            const filtered = expensesData.filter(exp => exp.date === filterDate);
+
+            if (filtered.length === 0) {
+                showCustomModal('تنبيه', 'لا توجد بيانات مصروفات مسجلة لهذا التاريخ لطباعتها.', 'warning');
+                return;
+            }
+
+            let total = 0;
+            let rowsHtml = '';
+            filtered.forEach(exp => {
+                total += Number(exp.amount);
+                rowsHtml += `
+                    <tr>
+                        <td style="padding: 6px 2px; border-bottom: 1px dashed #000; text-align: right; font-size: 16px; font-weight: 900;">${escapeHtml(exp.item)}</td>
+                        <td style="padding: 6px 2px; border-bottom: 1px dashed #000; text-align: left; font-size: 16px; font-weight: 900;">${Number(exp.amount).toFixed(2)}</td>
+                    </tr>
+                `;
+            });
+
+            const printWindow = window.open('', '_blank', 'width=350,height=600');
+            printWindow.document.write(`
+                <!DOCTYPE html>
+                <html lang="ar" dir="rtl">
+                <head>
+                    <meta charset="UTF-8">
+                    <title>طباعة ريسيت المصروفات</title>
+                    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@700;900&display=swap" rel="stylesheet">
+                    <style>
+                        body {
+                            font-family: 'Tajawal', sans-serif;
+                            width: 72mm;
+                            margin: 0 auto;
+                            padding: 5px;
+                            color: #000;
+                            background: #fff;
+                        }
+                        .receipt-header {
+                            text-align: center;
+                            font-weight: 900;
+                            font-size: 20px;
+                            margin-bottom: 6px;
+                            border-bottom: 2px dashed #000;
+                            padding-bottom: 6px;
+                        }
+                        .receipt-info {
+                            display: flex;
+                            justify-content: space-between;
+                            font-size: 14px;
+                            font-weight: 900;
+                            margin-bottom: 8px;
+                            border-bottom: 1px dashed #000;
+                            padding-bottom: 6px;
+                        }
+                        table {
+                            width: 100%;
+                            border-collapse: collapse;
+                            margin-bottom: 8px;
+                        }
+                        th {
+                            border-bottom: 2px solid #000;
+                            padding: 4px 2px;
+                            font-weight: 900;
+                            font-size: 15px;
+                        }
+                        .receipt-total {
+                            border-top: 2px solid #000;
+                            padding-top: 8px;
+                            margin-top: 8px;
+                            display: flex;
+                            justify-content: space-between;
+                            font-weight: 900;
+                            font-size: 18px;
+                        }
+                        .receipt-footer {
+                            text-align: center;
+                            font-size: 14px;
+                            font-weight: 900;
+                            margin-top: 15px;
+                            border-top: 1px dashed #000;
+                            padding-top: 6px;
+                        }
+                        @page {
+                            size: 80mm auto;
+                            margin: 0;
+                        }
+                    </style>
+                </head>
+                <body>
+                    <div class="receipt-header">Summary</div>
+                    <div class="receipt-info">
+                        <span>تاريخ: ${filterDate}</span>
+                        <span>مصروفات اليوم</span>
+                    </div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th style="text-align: right; width: 65%;">البيان</th>
+                                <th style="text-align: left; width: 35%;">الإجمالي</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${rowsHtml}
+                        </tbody>
+                    </table>
+                    <div class="receipt-total">
+                        <span>الجمالي اليومي</span>
+                        <span>${total.toFixed(2)}</span>
+                    </div>
+                    <div class="receipt-footer">شكراً لكم</div>
+                    <script>
+                        window.onload = function() {
+                            window.print();
+                            window.close();
+                        };
+                    <\/script>
+                </body>
+                </html>
+            `);
+            printWindow.document.close();
+        }
+
+        function escapeHtml(text) {
+            const map = {
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#039;'
+            };
+            return text.replace(/[&<>"']/g, function(m) { return map[m]; });
+        }
+
+        function showCustomModal(title, message, type = 'warning', confirmCallback = null) {
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-message').textContent = message;
+            
+            const iconDiv = document.getElementById('modal-icon');
+            if (type === 'success') {
+                iconDiv.className = 'w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto text-xl';
+                iconDiv.innerHTML = '<i class="fa-solid fa-check"></i>';
+            } else {
+                iconDiv.className = 'w-12 h-12 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mx-auto text-xl';
+                iconDiv.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i>';
+            }
+
+            const actionsDiv = document.getElementById('modal-actions');
+            if (confirmCallback) {
+                actionsDiv.innerHTML = `
+                    <button id="modal-confirm-btn" class="flex-1 bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-xl text-sm font-medium transition">تأكيد الحذف</button>
+                    <button onclick="closeCustomModal()" class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-700 px-4 py-2 rounded-xl text-sm font-medium transition">إلغاء</button>
+                `;
+                document.getElementById('modal-confirm-btn').onclick = confirmCallback;
+            } else {
+                actionsDiv.innerHTML = `<button onclick="closeCustomModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-xl text-sm font-medium w-full transition">حسناً</button>`;
+            }
+
+            document.getElementById('custom-modal').classList.remove('hidden');
+        }
+
+        function closeCustomModal() {
+            document.getElementById('custom-modal').classList.add('hidden');
+        }
+    </script>
+</body>
+</html>
